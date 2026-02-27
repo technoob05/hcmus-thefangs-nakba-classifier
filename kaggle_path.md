@@ -1,0 +1,5 @@
+/kaggle/input/datasets/daosyduyminh/nakba-image-classification/ImgClassFinalPhasePublic/ImgClassFinalPhasePublic/Test
+
+/kaggle/input/datasets/daosyduyminh/nakba-image-classification/ImgClassDevPhasePublic/ImgClassDevPhasePublic/Train.xlsx
+/kaggle/input/datasets/daosyduyminh/nakba-image-classification/ImgClassDevPhasePublic/ImgClassDevPhasePublic/Val.xlsx
+/kaggle/input/datasets/daosyduyminh/nakba-image-classification/ImgClassFinalPhasePublic/ImgClassFinalPhasePublic/Test.xlsx

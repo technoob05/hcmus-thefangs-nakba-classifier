@@ -1,0 +1,18 @@
+{
+  "Dataset Statistics": {
+    "Train Samples": 1400,
+    "Val Samples": 199,
+    "Total Samples": 1599,
+    "Train/Val Ratio": "87.6% / 12.4%"
+  },
+  "Class Distribution": {
+    "not_destruction": "906 train / 129 val",
+    "destruction": "494 train / 70 val"
+  },
+  "Image Properties (Train)": {
+    "Avg Width": "952 px",
+    "Avg Height": "1253 px",
+    "Avg Aspect Ratio": "0.86",
+    "Avg File Size": "151.4 KB"
+  }
+}

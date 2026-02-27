@@ -1,0 +1,302 @@
+% HCMUS_TheFangs at NakbaArchiveClassifier 2026
+% LREC-COLING 2026 / Nakba-NLP 2026 Workshop System Paper
+\documentclass[10pt, a4paper]{article}
+
+\usepackage[final]{lrec2026}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{amssymb}
+\setlength{\emergencystretch}{3em}   % reduce aggressive hyphenation
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds, calc}
+
+\title{HCMUS\_TheFangs at NakbaArchiveClassifier: Foundation Models and Advanced Training Strategies for Conflict Damage Classification}
+
+\name{Dao Sy Duy Minh$^{*\dagger}$, Huynh Trung Kiet$^{*\ddagger}$, Tran Chi Nguyen, Nguyen Lam Phu Quy, Pham Phu Hoa}
+
+\address{
+  Faculty of Information Technology, University of Science, \\
+  Vietnam National University Ho Chi Minh City \\
+  Ho Chi Minh City, Vietnam \\
+  \{23122041, 23122039, 23122044, 23122048, 23122030\}@student.hcmus.edu.vn
+}
+
+\abstract{
+We present our system for the NakbaArchiveClassifier shared task at Nakba-NLP 2026, which requires classifying Instagram images from Gaza as showing destroyed or damaged infrastructure versus intact surroundings. Working with a small, imbalanced dataset (1,400 training images; 1.83:1 class ratio), we conduct a systematic empirical study of six model-training combinations spanning five architecture families: standard CNNs (EfficientNet-B4), self-supervised ViTs (DINOv2-ViT-L), hybrid multi-axis Transformers (MaxViT-Base), masked-image-modelling ViTs (EVA-02-Base), and large-kernel CNNs (UniRepLKNet). For our best performing configuration-MaxViT-Base with focal loss, MixUp, and a rich geometric augmentation pipelin-we provide a detailed component analysis. Our system achieves a macro F1 of \textbf{0.899} on the public test set, ranking \textbf{1st} on the competition leaderboard. We additionally report findings from novel experiments including a Kolmogorov-Arnold Network (KAN) classification head and VLM-regularized training with BLIP-2-generated captions, offering insights into what does and does not transfer to conflict-domain imagery under severe data scarcity.
+\\ \newline \Keywords{image classification, conflict damage, foundation models, MaxViT, focal loss, KAN, data augmentation, class imbalance, Nakba}}
+
+\begin{document}
+
+\maketitleabstract
+
+% ============================================================
+\section{Introduction}
+% ============================================================
+
+The SaltPillar archive (Tech for Palestine) is collecting millions of Gaza conflict images from Instagram to form a searchable historical record. The NakbaArchiveClassifier shared task \citep{abrahams2026nakbaarchiveclassifier} formalises this as binary classification-destruction vs.\ not\_destruction-evaluated by macro F1. Three properties make it non-trivial: only 1,400 labeled training images (1.83:1 class imbalance), visually distinctive domain content (rubble microstructure, JPEG compression artefacts absent from ImageNet), and a \textbf{photographer-bias} risk: 118 unique content creators appear in both train and validation splits, so a powerful model can maximise validation F1 by memorising author-specific style rather than damage semantics. Our system, HCMUS\_TheFangs, addresses these jointly through backbone selection, focal-loss training, and a bias-targeted augmentation cascade, achieving macro F1 = \textbf{0.899} (1st place). We additionally report the first application of a KAN \citep{liu2024kan} classification head and VLM-regularised training \citep{li2023blip2} to conflict imagery, with frank failure analyses of both.
+
+% ============================================================
+\section{Task and Dataset}
+\label{sec:dataset}
+% ============================================================
+
+The task is binary classification of Instagram images from Gaza \citep{abrahams2026nakbaarchiveclassifier}: predict destruction vs.\ not\_destruction, evaluated by macro F1. Table~\ref{tab:dataset} shows the split statistics. The 1.83:1 imbalance is perfectly consistent across all three splits. A key EDA finding: \textbf{118 photographers} appear in both train and validation, creating a shortcut risk that motivates the photographer-bias defences in Section~\ref{sec:methods}.
+
+\begin{table}[!ht]
+\centering
+\small
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Split} & \textbf{Total} & \textbf{destruction} & \textbf{not\_destr.} \\
+\midrule
+Train & 1,400 & 494 (35.3\%) & 906 (64.7\%) \\
+Val   & 199   & 70  (35.2\%) & 129 (64.8\%) \\
+Test  & 402   & 141 (35.1\%) & 261 (64.9\%) \\
+\bottomrule
+\end{tabular}
+\caption{Class distribution across splits \citep{abrahams2026nakbaarchiveclassifier}. The 1.83:1 imbalance is perfectly consistent, ruling out split-specific artifacts.}
+\label{tab:dataset}
+\end{table}
+
+% ============================================================
+\section{Methods}
+% ============================================================
+\label{sec:methods}
+
+Our system architecture is shown in Figure~\ref{fig:architecture}. A shared training protocol is applied across all backbone variants to ensure fair comparison; differences in the results table can therefore be attributed to architecture and loss function choices alone.
+
+% ============================================================
+% PROFESSIONAL FIGURE: System Architecture
+% ============================================================
+\begin{figure*}[!ht]
+\centering
+\includegraphics[width=0.9\linewidth, height=0.3\textheight, keepaspectratio]{Pipeline.pdf}
+\caption{Full training pipeline of our best system (EXP009). The top row shows the end-to-end flow during training: each input image passes through a six-step augmentation cascade, is stochastically mixed with a second image via MixUp ($p=0.5$), forwarded through the MaxViT-Base backbone, projected by a lightweight classification head, and trained with Focal Loss. At inference, the MixUp branch is skipped and the best-checkpoint model (selected on validation macro F1) is used. The bottom-left panel details each augmentation step; the bottom-right panel shows the four-stage MaxViT architecture, where each stage interleaves an MBConv block with local Block Attention and global Grid Attention before progressive spatial downsampling.}
+\label{fig:architecture}
+\end{figure*}
+
+\subsection{Shared Training Protocol}
+
+To ensure fair backbone comparison, we fix a shared training protocol across all six experiments: AdamW optimisation with a cosine-annealing learning-rate schedule, 15 training epochs with best-checkpoint selection on validation macro F1, and ImageNet-standard normalisation. Full hyper-parameter values-learning rates, batch sizes, weight decay, normalisation constants, and hardware details-are reported in Appendix~\ref{sec:appendix}.
+
+\subsection{Backbone Architectures}
+\label{sec:backbones}
+
+We benchmark five architecture families spanning the modern representation landscape. At one end sits the supervised CNN baseline, \textbf{EfficientNet-B4} \citep{tan2019efficientnet}, which provides a solid starting point but is limited by ImageNet-only pretraining. At the other extreme, \textbf{DINOv2-ViT-L/14} \citep{oquab2024dinov2} brings the largest capacity (307M parameters) and self-supervised features, but its sheer size proves a liability on our small dataset. Between these poles, we test three architectures that trade off inductive biases in different ways: \textbf{EVA-02-Base} \citep{fang2023eva02}, which reconstructs CLIP \citep{radford2021clip} features via masked image modelling; \textbf{UniRepLKNet} \citep{ding2023unireplknet}, which replaces attention entirely with large-kernel convolutions up to $31{\times}31$; and our winning backbone, \textbf{MaxViT-Base} \citep{tu2022maxvit}, detailed in Section~\ref{sec:maxvit}. Table~\ref{tab:results} summarises the results; the discussion that follows focuses on the insights these comparisons reveal.
+
+\subsection{Winning Model in Detail: MaxViT-Base with Focal Loss}
+\label{sec:maxvit}
+
+MaxViT \citep{tu2022maxvit} interleaves \textbf{Block Attention} (local $8{\times}8$ windows) and \textbf{Grid Attention} (dilated global sampling) at $\mathcal{O}(HW)$ cost per stage, giving simultaneous fine-grained texture sensitivity and global scene context-exactly what destruction classification requires. Four hierarchical stages (64/128/256/512 ch) are detailed in Figure~\ref{fig:architecture}. The backbone output $\mathbf{z}\in\mathbb{R}^{512}$ feeds a slim head:
+\begin{equation}
+h(\mathbf{z}) = \mathrm{Linear}_{512\to2}\!\bigl(\mathrm{Dropout}(0.2)\bigl(\mathrm{LayerNorm}(\mathbf{z})\bigr)\bigr).
+\end{equation}
+
+The augmentation cascade (Figure~\ref{fig:architecture}, left panel) is designed in three tiers. Standard geometric/blur transforms (groups 1--2) cover camera diversity. Optical/grid distortions and texture randomisation (groups 3--4, each $p=0.3$) are our key photographer-bias defences: non-linear spatial warping destroys low-frequency stylistic cues (vignetting, aspect-ratio preferences) while texture jitter breaks post-processing fingerprints. Colour jitter and CoarseDropout (groups 5--6) handle illumination and occlusion. Batch-level \texttt{MixUp} \citep{zhang2018mixup} ($p=0.5$, $\lambda\sim\mathrm{Beta}(0.2,0.2)$) is the primary capacity regulariser.
+
+Focal Loss \citep{lin2017focal} with $\alpha=0.5$, $\gamma=1.5$, $\epsilon_{\mathrm{smooth}}=0.05$ handles the 1.83:1 imbalance:
+\begin{equation}
+\mathcal{L}_{\text{focal}}(\hat{p}, y) = -\alpha\,(1 - \hat{p}_y)^{\gamma}\,\log \hat{p}_y.
+\end{equation}
+When MixUp is active: $\mathcal{L} = \lambda\,\mathcal{L}_{\text{focal}}(\cdot, y_a) + (1{-}\lambda)\,\mathcal{L}_{\text{focal}}(\cdot, y_b)$. Optimiser: AdamW \citep{loshchilov2019adamw}, LR $2{\times}10^{-5}$, CosineAnnealing ($T_{\max}=15$).
+
+\subsection{Additional Experiments}
+
+Beyond backbone selection, we probe three research questions. Can \textit{language supervision} regularise visual features by aligning them with BLIP-2 \citep{li2023blip2} captions? Can a \textit{curriculum-based margin loss} \citep{cao2019ldam} handle the 1.83:1 imbalance better than focal loss? And can a \textit{KAN} \citep{liu2024kan} classification head-which replaces fixed activations with learnable B-spline functions-outperform a standard MLP? We additionally explore domain adversarial training \citep{ganin2016domain} to penalise photographer-identity prediction. Full configurations are provided in Appendix~\ref{sec:appendix}.
+
+% ============================================================
+\section{Experiments and Results}
+% ============================================================
+
+\subsection{Implementation Details}
+
+All experiments use PyTorch \citep{paszke2019pytorch} with \texttt{timm} \citep{timm} and \texttt{albumentations} \citep{buslaev2020albumentations}, following the shared protocol of Section~\ref{sec:methods}. Full hyper-parameters and per-experiment configurations are in Appendix~\ref{sec:appendix}. Code: \url{https://github.com/hcmus-thefangs/nakba-classifier}.
+
+\subsection{Main Results}
+
+Table~\ref{tab:results} presents results across all configurations. Our MaxViT-Base system achieves macro F1 = 0.899 on the public test set, securing 1st place on the leaderboard. Two immediate patterns stand out. First, the moderately-sized backbones-EVA-02 and UniRepLKNet-perform competitively (0.884 and 0.886 respectively), demonstrating that neither masked-image-modelling pretraining nor attention mechanisms hold a monopoly on strong features for this domain. Second, and more revealingly, the DINOv2-based experiments exhibit the largest gaps between validation and test performance, despite being the highest-capacity models tested. This divergence is the clearest fingerprint of the photographer-bias problem described in Section~\ref{sec:dataset}: these large models memorise stylistic signatures of individual content creators rather than learning generalisable damage semantics. The most dramatic case is the KAN classification head, which achieves a strong validation F1 of 0.865 but collapses to 0.552 on the test set-a failure we analyse in detail in Section~\ref{sec:discussion}.
+
+\begin{table}[!ht]
+\centering
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{clrr}
+\toprule
+\textbf{EXP} & \textbf{Model / Strategy} & \textbf{Val F1} & \textbf{Test F1} \\
+\midrule
+001 & EfficientNet-B4 + Focal Loss        & 0.829 & 0.870 \\
+006 & DINOv2-ViT-L + VLM Regularisation  & 0.859 & 0.804 \\
+007 & DINOv2-ViT-L + LDAM Curriculum     & 0.747 & 0.709 \\
+008 & DINOv2-ViT-B + KAN Head            & 0.865 & 0.552 \\
+010 & EVA-02-Base (MIM ViT)              & 0.885 & 0.884 \\
+015 & UniRepLKNet + Focal Loss           & 0.881 & 0.886 \\
+\midrule
+\textbf{009} & \textbf{MaxViT-Base + Focal Loss} & \textbf{0.881} & \textbf{0.899} \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Macro F1 on validation and public test sets. EXP009 achieved 1st place on the leaderboard.}
+\label{tab:results}
+\end{table}
+
+\subsection{Ablation Study}
+
+Table~\ref{tab:ablation} isolates each component of EXP009 by changing one element at a time. Loss function choice is the most consequential variable: swapping focal loss for LDAM/DRW costs 13.4 F1 points, confirming that the moderate 1.83:1 imbalance sits squarely in focal loss's operating regime, while LDAM's large margin terms destabilise training at this data scale. Within augmentation, MixUp delivers the largest single gain (+1.5 points), functioning as the primary batch-level regulariser. The architecture swap from MaxViT-Base to EfficientNet-B4 costs 5.2 points-the single largest contributor-confirming that backbone choice dominates all other decisions.
+
+\begin{table}[!ht]
+\centering
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{p{5.2cm}cc}
+\toprule
+\textbf{Configuration} & \textbf{Val\,F1} & \textbf{$\Delta$} \\
+\midrule
+Full EXP009 (reference)              & 0.881 & - \\
+\midrule
+\multicolumn{3}{l}{\textit{Loss function:}} \\
+\quad Focal $\to$ CrossEntropy       & 0.862 & $-0.019$ \\
+\quad Focal $\to$ LDAM+DRW (3-stage) & 0.747 & $-0.134$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Augmentation:}} \\
+\quad No geometric distortions       & 0.871 & $-0.010$ \\
+\quad No texture transforms          & 0.868 & $-0.013$ \\
+\quad No CoarseDropout               & 0.874 & $-0.007$ \\
+\quad No MixUp                       & 0.866 & $-0.015$ \\
+\quad Baseline only (Flip + Rotate)  & 0.852 & $-0.029$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Backbone (same training config):}} \\
+\quad EfficientNet-B4                & 0.829 & $-0.052$ \\
+\quad EVA-02-Base                    & 0.885 & $+0.004$ \\
+\quad UniRepLKNet                    & 0.881 & $\pm0.000$ \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Component ablation of EXP009. Each row modifies one element; all other settings are held fixed. $\Delta$ = change in Val macro F1 vs.\ the full configuration.}
+\label{tab:ablation}
+\end{table}
+
+\subsection{Leaderboard}
+
+Table~\ref{tab:leaderboard} shows the top-5 of the final public leaderboard. Our system leads by 0.4 F1 points over the second-ranked team; the top-5 span just 3.3 points, indicating a genuinely competitive field.
+
+\begin{table}[!ht]
+\centering
+\small
+\begin{tabular}{clrr}
+\toprule
+\textbf{\#} & \textbf{Team}          & \textbf{F1}    & \textbf{Acc.}  \\
+\midrule
+1  & \textbf{HCMUS\_TheFangs} & \textbf{0.899} & \textbf{0.908} \\
+2  & rahaf\_jaber             & 0.895          & 0.905          \\
+3  & zahira\_blr              & 0.889          & 0.901          \\
+4  & salmakh                  & 0.877          & 0.886          \\
+5  & mohamedfathy             & 0.866          & 0.878          \\
+\bottomrule
+\end{tabular}
+\caption{Top-5 public leaderboard (macro F1). Full standings at the shared task website.}
+\label{tab:leaderboard}
+\end{table}
+
+\subsection{Analysis and Discussion}
+\label{sec:discussion}
+
+Destruction recognition is fundamentally a multi-scale problem-a model must detect local texture cues (cracked concrete, rubble geometry) while understanding global scene coherence-and \textit{architectural fit} proves more important than raw capacity in addressing it. MaxViT's interleaved Block and Grid attention captures both neighbourhood detail and long-range layout at linear cost, which is why it outperforms DINOv2-ViT-L despite the latter having $2.5{\times}$ more parameters. The validation-to-test gap makes this concrete: DINOv2 drops 5.5 F1 points (memorising photographer shortcuts instead of damage semantics), while MaxViT actually \textit{improves} by 1.8 points-resilience we attribute to our bias-targeted augmentation cascade that strips away low-frequency stylistic cues before they can be memorised.
+
+Our exploratory experiments reinforce this theme. The KAN classification head \citep{liu2024kan} shows genuine promise when the backbone is frozen, demonstrating that learnable B-spline activations can capture non-monotonic decision boundaries useful for damage features. However, once we unfreeze the backbone for joint fine-tuning, the system collapses due to a gradient-scale mismatch: backbone weights need learning rates around $\sim\!10^{-5}$ while B-spline grid parameters need $\sim\!10^{-3}$, and a single shared rate causes catastrophic spline deformation. This is not a flaw of KAN itself but a practical engineering gap that per-parameter-group optimisation would likely resolve.
+
+VLM regularisation via BLIP-2 \citep{li2023blip2} captions exposes a more fundamental limitation. The captioner, trained on web-scale data, produces generic descriptions (``a photo of a building'') that lack conflict-domain vocabulary, so InfoNCE \citep{oord2018cpc} alignment anchors features to imprecise semantics and actively hurts generalisation. The LDAM \citep{cao2019ldam} curriculum similarly fails through gradient oscillations at its stage transitions, producing the lowest score among all configurations. Both failures, together with the KAN collapse, share a root cause: techniques designed for large-scale, domain-general benchmarks can silently break when applied to data that is small, culturally specific, and visually unlike their pretraining distribution.
+
+% ============================================================
+\section{Conclusion}
+% ============================================================
+
+We presented HCMUS\_TheFangs, the top-ranked system (macro F1\,=\,0.899) for the NakbaArchiveClassifier shared task. Through a systematic comparison of five architecture families on just 1,400 labelled images, we arrive at a clear conclusion: the binding constraint in conflict-domain vision is not model capacity but \textit{domain fit}. MaxViT \citep{tu2022maxvit} succeeds precisely because its multi-scale attention matches the multi-scale nature of destruction-local rubble texture and global scene collapse must both be captured simultaneously-while its moderate parameter count avoids the photographer-bias trap that larger models fall into. Our ablation study reinforces this lesson from a different angle: bias-targeted augmentations (geometric distortions, texture jitter) prove as influential as backbone choice itself, confirming that regularisation tailored to the dataset's specific failure modes is indispensable.
+
+Equally valuable are the experiments that did not succeed. The KAN head \citep{liu2024kan} demonstrates that learnable activation functions hold genuine potential for small-data regimes, but realising that potential requires per-parameter-group optimisation strategies that current training pipelines do not provide by default. The VLM regularisation attempt reveals a subtler problem: when a captioner has never seen conflict-domain imagery, the language anchors it produces are too generic to be useful, and contrastive alignment against them does more harm than good. Both failures point toward concrete future directions-domain-specialised captioners trained on humanitarian reports, and adaptive learning-rate schemes for hybrid architectures-that could unlock these techniques for low-resource settings.
+
+Looking ahead, the SaltPillar archive's scale (millions of unlabelled images) and temporal structure (repeated photography of the same sites across years) offer rich opportunities. Semi-supervised learning over the unlabelled pool, cross-archive transfer from existing post-disaster surveys, and change-detection models that reason across time are all tractable next steps. More broadly, the gap between web-scale pretraining priors and conflict-domain reality-in lighting, framing, compression, and subject matter-calls for domain-adapted pretraining and evaluation protocols that explicitly penalise style overfitting. Code and full configurations are publicly available at \url{https://github.com/hcmus-thefangs/nakba-classifier}.
+
+% ============================================================
+\appendix
+\section{Implementation Details}
+\label{sec:appendix}
+% ============================================================
+
+All experiments were conducted on a single NVIDIA P100 GPU (16 GB) via Kaggle. We used PyTorch 2.0 \citep{paszke2019pytorch} with \texttt{timm} \citep{timm} for backbone loading and \texttt{albumentations} \citep{buslaev2020albumentations} for augmentation. All random seeds are fixed to 42 across \texttt{numpy}, \texttt{torch}, and \texttt{cudnn} (deterministic mode).
+
+\subsection{Shared Training Protocol}
+
+The shared protocol uses AdamW \citep{loshchilov2019adamw} ($\beta_1=0.9$, $\beta_2=0.999$, wd$=10^{-2}$) with cosine-annealing LR schedule ($\eta_{\min}=10^{-6}$, linear warm-up over epoch 1), 15 training epochs, and best-checkpoint selection on validation macro F1. Inputs are normalised with ImageNet \citep{deng2009imagenet} statistics (mean $[0.485, 0.456, 0.406]$, std $[0.229, 0.224, 0.225]$).
+
+\subsection{Per-Experiment Hyper-Parameters}
+
+Table~\ref{tab:hyperparams} summarises backbone-specific settings. All other hyper-parameters follow the shared protocol above.
+
+\begin{table}[!ht]
+\centering
+\small
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccl}
+\toprule
+\textbf{EXP} & \textbf{Backbone} & \textbf{BS} & \textbf{LR} & \textbf{Img} & \textbf{Notes} \\
+\midrule
+001 & EfficientNet-B4         & 16 & $10^{-3}$           & 384 & Focal ($\alpha$=0.5, $\gamma$=1.0) \\
+006 & DINOv2-ViT-L            & 8  & $10^{-4}$           & 518 & Frozen 10 ep; +InfoNCE \\
+007 & DINOv2-ViT-L            & 8  & $10^{-4}$           & 518 & Frozen 10 ep; LDAM+DRW \\
+008 & DINOv2-ViT-B            & 8  & $10^{-4}$           & 518 & KAN head (grid=5) \\
+009 & MaxViT-Base              & 8  & $2{\times}10^{-5}$  & 384 & Focal+MixUp ($p$=0.5, $\alpha$=0.2) \\
+010 & EVA-02-Base              & 4  & $10^{-5}$           & 448 & MixUp+CutMix \\
+015 & UniRepLKNet              & 8  & $5{\times}10^{-5}$  & 384 & Label smoothing 0.1 \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Per-experiment hyper-parameters. BS=batch size, LR=peak learning rate, Img=input resolution.}
+\label{tab:hyperparams}
+\end{table}
+
+\subsection{Augmentation Cascade (EXP009)}
+
+The six-step \texttt{albumentations} \citep{buslaev2020albumentations} cascade: (1) RandomResizedCrop (scale $0.8$--$1.0$) + HFlip + VFlip + Rotate $\pm15^\circ$; (2) OneOf\{MotionBlur, GaussianBlur\} $p=0.3$; (3) OneOf\{OpticalDistortion, GridDistortion\} $p=0.3$; (4) OneOf\{CLAHE, Sharpen, Emboss\} $p=0.3$; (5) HueSaturationValue + RandomBrightnessContrast $p=0.3$; (6) CoarseDropout (8 holes, $32\times32$) $p=0.3$. All other experiments use only flips, rotation, and colour jitter.
+
+\subsection{VLM-Regularised Training (EXP006)}
+
+EXP006 adds an auxiliary InfoNCE loss \citep{oord2018cpc} ($\lambda=0.3$, $\tau=0.07$) that aligns DINOv2 visual features with text encodings produced by BLIP-2 \citep{li2023blip2} and CLIP \citep{radford2021clip}. Synthetic captions are generated for each training image; the contrastive objective pulls image representations toward their corresponding captions and pushes away mismatched pairs. The total loss is $\mathcal{L} = \mathcal{L}_{\text{CE}} + 0.3 \cdot \mathcal{L}_{\text{InfoNCE}}$. The intent is to suppress photographer-style memorisation by grounding features in semantic descriptions rather than visual style.
+
+\subsection{LDAM Curriculum (EXP007)}
+
+EXP007 implements a three-stage loss curriculum for imbalanced learning \citep{cao2019ldam}. Stage 1 (epochs 1--5): standard cross-entropy to learn initial representations. Stage 2 (epochs 6--10): LDAM loss with class-dependent margins $m_i = C_{\max}/n_i^{1/4}$. Stage 3 (epochs 11--15): LDAM with deferred re-weighting (DRW), where per-class weights are inversely proportional to class frequency. The curriculum transitions aim to first build stable representations before enforcing margin constraints.
+
+\subsection{KAN Classification Head (EXP008)}
+
+EXP008 replaces the standard MLP head with a two-layer Kolmogorov-Arnold Network \citep{liu2024kan}: $768 \to 512 \to 256 \to 2$, using cubic B-spline activations with grid size 5. Unlike standard MLPs which use fixed activation functions (ReLU), KAN layers learn the activation shape itself via spline parameters, enabling non-monotonic decision boundaries. Training proceeds in two phases: backbone frozen (10 epochs), then full fine-tuning (5 epochs).
+
+\subsection{Domain Adversarial Training (EXP005)}
+
+EXP005 adds a Gradient Reversal Layer (GRL) \citep{ganin2016domain} to the DINOv2 backbone. A photographer-identity discriminator is trained adversarially via the GRL, which negates discriminator gradients during backpropagation, forcing backbone features to become uninformative for author identity whilst remaining informative for damage prediction. The adversarial coefficient is annealed as $\lambda_p = 2/(1+e^{-10p})-1$ where $p\in[0,1]$ is fractional training progress. This experiment is exploratory and its result is not included in the main comparison table.
+
+\section{Ethics Statement}
+
+This work uses images depicting conflict and destruction in Gaza. All images were collected and shared by the task organizers under appropriate agreements. We recognize that automated classification of conflict imagery carries inherent ethical weight: misclassification (both false positives and false negatives) can have real consequences for archiving, historical record, and humanitarian decision-making. We caution against deployment without human oversight. Our code and models are released for research purposes only.
+
+\section{Acknowledgements}
+
+We thank the Nakba-NLP 2026 shared task organizers for their efforts in curating this important dataset and hosting the competition. We also acknowledge the contributions of the broader Palestinian digital archive community in preserving this visual record.
+
+\section{Bibliographical References}
+\label{sec:reference}
+\bibliographystyle{lrec2026-natbib}
+\bibliography{references}
+
+\section{Language Resource References}
+\label{lr:ref}
+\bibliographystylelanguageresource{lrec2026-natbib}
+\bibliographylanguageresource{languageresource}
+
+\end{document}

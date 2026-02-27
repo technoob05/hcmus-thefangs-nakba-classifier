@@ -1,0 +1,92 @@
+{
+  "timestamp": "2026-02-06T18:05:19.627452",
+  "label_analysis": {
+    "train_distribution": {
+      "not_destruction": 906,
+      "destruction": 494
+    },
+    "val_distribution": {
+      "not_destruction": 129,
+      "destruction": 70
+    },
+    "train_imbalance_ratio": 1.834008097165992,
+    "val_imbalance_ratio": 1.8428571428571427,
+    "label_column": "label"
+  },
+  "filename_analysis": {
+    "train_images": 1400,
+    "val_images": 199,
+    "id_overlap": 120,
+    "unique_train_authors": 473,
+    "unique_val_authors": 147,
+    "author_overlap": 118
+  },
+  "insights": [
+    {
+      "category": "Class Imbalance",
+      "severity": "MEDIUM",
+      "finding": "Train set has 1.83:1 class imbalance",
+      "recommendations": [
+        "Use stratified sampling for train/val splits",
+        "Consider class weights in loss function",
+        "Try oversampling minority class (SMOTE, augmentation)",
+        "Evaluate with F1, Precision, Recall instead of just Accuracy"
+      ]
+    },
+    {
+      "category": "Variable Image Sizes",
+      "severity": "MEDIUM",
+      "finding": "Large variance in image dimensions (W: 352-2048, H: 243-2294)",
+      "recommendations": [
+        "Resize all images to consistent size (e.g., 224x224, 384x384)",
+        "Consider center crop vs resize vs padding strategies",
+        "Test with multiple input sizes for best performance"
+      ]
+    },
+    {
+      "category": "Potential Data Leakage",
+      "severity": "WARNING",
+      "finding": "118 authors appear in both train and val sets",
+      "recommendations": [
+        "Consider author-based stratification to prevent leakage",
+        "Test model performance by author to check for bias",
+        "May need to resplit data by author for rigorous evaluation"
+      ]
+    },
+    {
+      "category": "Small Dataset",
+      "severity": "HIGH",
+      "finding": "Only 1599 total samples - risk of overfitting",
+      "recommendations": [
+        "Use pretrained models (transfer learning) - EfficientNet, ViT, ConvNeXt",
+        "Heavy data augmentation (RandomCrop, Flip, ColorJitter, Rotate)",
+        "Consider mixup/cutmix augmentation",
+        "Use dropout and weight decay for regularization",
+        "Try 5-fold cross-validation for robust evaluation",
+        "Test Time Augmentation (TTA) for inference"
+      ]
+    },
+    {
+      "category": "Domain Knowledge",
+      "severity": "INFO",
+      "finding": "Gaza destruction imagery from Instagram",
+      "recommendations": [
+        "Consider using models pretrained on satellite/aerial imagery",
+        "Include GPS metadata if available for auxiliary features",
+        "Test with models pretrained on similar domains (building damage, disaster)",
+        "Consider ensemble of general ImageNet models + domain-specific models"
+      ]
+    },
+    {
+      "category": "Social Media Content",
+      "severity": "INFO",
+      "finding": "Images from Instagram may have text overlays, filters",
+      "recommendations": [
+        "Consider OCR to extract text for multimodal approach",
+        "Be aware of Instagram filters/compression artifacts",
+        "Test with and without text regions masked",
+        "Consider aspect ratio preservation (Instagram uses 1:1 or 4:5)"
+      ]
+    }
+  ]
+}
