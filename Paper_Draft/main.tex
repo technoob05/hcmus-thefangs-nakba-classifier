@@ -19,9 +19,10 @@
 
 \title{HCMUS\_TheFangs at NakbaArchiveClassifier: Foundation Models and Advanced Training Strategies for Conflict Damage Classification}
 
-\name{Dao Sy Duy Minh$^{*\dagger}$, Huynh Trung Kiet$^{*\ddagger}$, Tran Chi Nguyen, Nguyen Lam Phu Quy, Pham Phu Hoa}
+\name{Dao Sy Duy Minh$^*$ \qquad Huynh Trung Kiet$^*$ \\ \large\bf Tran Chi Nguyen \qquad Nguyen Lam Phu Quy \qquad Pham Phu Hoa}
 
 \address{
+  $^*$Joint first authors \\
   Faculty of Information Technology, University of Science, \\
   Vietnam National University Ho Chi Minh City \\
   Ho Chi Minh City, Vietnam \\
@@ -30,7 +31,9 @@
 
 \abstract{
 We present our system for the NakbaArchiveClassifier shared task at Nakba-NLP 2026, which requires classifying Instagram images from Gaza as showing destroyed or damaged infrastructure versus intact surroundings. Working with a small, imbalanced dataset (1,400 training images; 1.83:1 class ratio), we conduct a systematic empirical study of six model-training combinations spanning five architecture families: standard CNNs (EfficientNet-B4), self-supervised ViTs (DINOv2-ViT-L), hybrid multi-axis Transformers (MaxViT-Base), masked-image-modelling ViTs (EVA-02-Base), and large-kernel CNNs (UniRepLKNet). For our best performing configuration-MaxViT-Base with focal loss, MixUp, and a rich geometric augmentation pipelin-we provide a detailed component analysis. Our system achieves a macro F1 of \textbf{0.899} on the public test set, ranking \textbf{1st} on the competition leaderboard. We additionally report findings from novel experiments including a Kolmogorov-Arnold Network (KAN) classification head and VLM-regularized training with BLIP-2-generated captions, offering insights into what does and does not transfer to conflict-domain imagery under severe data scarcity.
-\\ \newline \Keywords{image classification, conflict damage, foundation models, MaxViT, focal loss, KAN, data augmentation, class imbalance, Nakba}}
+\vspace{1em} \\ \Keywords{image classification, conflict damage, foundation models, MaxViT, focal loss, KAN, data augmentation, class imbalance, Nakba}}
+
+\raggedbottom
 
 \begin{document}
 
@@ -49,7 +52,7 @@ The SaltPillar archive (Tech for Palestine) is collecting millions of Gaza confl
 
 The task is binary classification of Instagram images from Gaza \citep{abrahams2026nakbaarchiveclassifier}: predict destruction vs.\ not\_destruction, evaluated by macro F1. Table~\ref{tab:dataset} shows the split statistics. The 1.83:1 imbalance is perfectly consistent across all three splits. A key EDA finding: \textbf{118 photographers} appear in both train and validation, creating a shortcut risk that motivates the photographer-bias defences in Section~\ref{sec:methods}.
 
-\begin{table}[!ht]
+\begin{table}[htbp]
 \centering
 \small
 \begin{tabular}{lrrr}
@@ -75,7 +78,7 @@ Our system architecture is shown in Figure~\ref{fig:architecture}. A shared trai
 % ============================================================
 % PROFESSIONAL FIGURE: System Architecture
 % ============================================================
-\begin{figure*}[!ht]
+\begin{figure*}[htbp]
 \centering
 \includegraphics[width=0.9\linewidth, height=0.3\textheight, keepaspectratio]{Pipeline.pdf}
 \caption{Full training pipeline of our best system (EXP009). The top row shows the end-to-end flow during training: each input image passes through a six-step augmentation cascade, is stochastically mixed with a second image via MixUp ($p=0.5$), forwarded through the MaxViT-Base backbone, projected by a lightweight classification head, and trained with Focal Loss. At inference, the MixUp branch is skipped and the best-checkpoint model (selected on validation macro F1) is used. The bottom-left panel details each augmentation step; the bottom-right panel shows the four-stage MaxViT architecture, where each stage interleaves an MBConv block with local Block Attention and global Grid Attention before progressive spatial downsampling.}
@@ -221,7 +224,7 @@ We presented HCMUS\_TheFangs, the top-ranked system (macro F1\,=\,0.899) for the
 
 Equally valuable are the experiments that did not succeed. The KAN head \citep{liu2024kan} demonstrates that learnable activation functions hold genuine potential for small-data regimes, but realising that potential requires per-parameter-group optimisation strategies that current training pipelines do not provide by default. The VLM regularisation attempt reveals a subtler problem: when a captioner has never seen conflict-domain imagery, the language anchors it produces are too generic to be useful, and contrastive alignment against them does more harm than good. Both failures point toward concrete future directions-domain-specialised captioners trained on humanitarian reports, and adaptive learning-rate schemes for hybrid architectures-that could unlock these techniques for low-resource settings.
 
-Looking ahead, the SaltPillar archive's scale (millions of unlabelled images) and temporal structure (repeated photography of the same sites across years) offer rich opportunities. Semi-supervised learning over the unlabelled pool, cross-archive transfer from existing post-disaster surveys, and change-detection models that reason across time are all tractable next steps. More broadly, the gap between web-scale pretraining priors and conflict-domain reality-in lighting, framing, compression, and subject matter-calls for domain-adapted pretraining and evaluation protocols that explicitly penalise style overfitting. Code and full configurations are publicly available at \url{https://github.com/hcmus-thefangs/nakba-classifier}.
+Looking ahead, the SaltPillar archive's scale (millions of unlabelled images) and temporal structure (repeated photography of the same sites across years) offer rich opportunities. Semi-supervised learning over the unlabelled pool, cross-archive transfer from existing post-disaster surveys, and change-detection models that reason across time are all tractable next steps. More broadly, the gap between web-scale pretraining priors and conflict-domain reality-in lighting, framing, compression, and subject matter-calls for domain-adapted pretraining and evaluation protocols that explicitly penalise style overfitting.
 
 % ============================================================
 \appendix
@@ -229,7 +232,7 @@ Looking ahead, the SaltPillar archive's scale (millions of unlabelled images) an
 \label{sec:appendix}
 % ============================================================
 
-All experiments were conducted on a single NVIDIA P100 GPU (16 GB) via Kaggle. We used PyTorch 2.0 \citep{paszke2019pytorch} with \texttt{timm} \citep{timm} for backbone loading and \texttt{albumentations} \citep{buslaev2020albumentations} for augmentation. All random seeds are fixed to 42 across \texttt{numpy}, \texttt{torch}, and \texttt{cudnn} (deterministic mode).
+All experiments were conducted on a single NVIDIA P100 GPU (16 GB) via Kaggle. We used PyTorch 2.0 \citep{paszke2019pytorch} with \texttt{timm} \citep{timm} for backbone loading and \texttt{albumentations} \citep{buslaev2020albumentations} for augmentation. All random seeds are fixed to 42 across \texttt{numpy}, \texttt{torch}, and \texttt{cudnn} (deterministic mode). Code and full configurations are publicly available at \url{https://github.com/hcmus-thefangs/nakba-classifier}.
 
 \subsection{Shared Training Protocol}
 
@@ -239,7 +242,7 @@ The shared protocol uses AdamW \citep{loshchilov2019adamw} ($\beta_1=0.9$, $\bet
 
 Table~\ref{tab:hyperparams} summarises backbone-specific settings. All other hyper-parameters follow the shared protocol above.
 
-\begin{table}[!ht]
+\begin{table}[htbp]
 \centering
 \small
 \resizebox{\columnwidth}{!}{%
